@@ -5,7 +5,7 @@
 const $ = (id) => document.getElementById(id);
 const cache = {};
 // the build's stamp (tools/web_build.py writes it), so a browser never keeps old data after an update
-const BUILD = "2d2ff0a2b3";
+const BUILD = "1d8a3bea4d";
 async function get(path) {
   if (!(path in cache)) cache[path] = fetch(path + "?v=" + BUILD).then((r) => { if (!r.ok) throw new Error(path + ": " + r.status); return r.json(); });
   return cache[path];
@@ -68,14 +68,53 @@ function lineHtml(l, ctx) {
   return `<div class="${cls}" style="${style.join(";")}">${cardImg(l.c)}${icon}${text}${val}</div>`;
 }
 
+// the check boxes (2026-12-10, user: "kan vi ha ckecklist för units som i ingame versionen"), as in the game's window:
+// AoR, auxiliaries, mercenaries; S.ko = the unchecked ones ("a", "x", "m"). They filter the Recruit areas list, the
+// groups on a region's card (by the group's gold heading, the window's own titles) and the gold regions of the map
+const KINDS = [["a", "AoR"], ["x", "Aux"], ["m", "Mercs"]];
+const KIND_OF_SUB = { "AoR": "a", "Auxiliary": "x", "Mercenaries": "m" };
+const KIND_OF_HEAD = { "Areas of recruitment (AoR)": "a", "Auxiliaries": "x", "Mercenaries": "m" };
+const koff = () => new Set((S.ko || "").split("").filter((k) => "axm".includes(k)));
+
 function cardHtml(cd, ctx) {
   if (!cd) return `<p class="d">Pick a row on the left.</p>`;
   if (cd.html) return `<h2>${fmt(cd.title)}</h2>` + cd.html;   // a picture card (Maps)
-  return `<h2>${fmt(cd.title)}</h2><div class="csub">${fmt(cd.sub)}</div>` +
-    cd.lines.map((l) => lineHtml(l, ctx)).join("") + (cd.note ? `<div class="note">${fmt(cd.note)}</div>` : "");
+  let lines = cd.lines;
+  if (ctx.kinds) {   // a region's card: leave out the groups of unchecked kinds (heading and its lines)
+    const off = koff();
+    let cur = null;
+    lines = lines.filter((l) => {
+      if (l.i === "h") cur = KIND_OF_HEAD[plain(l.t)] || null;
+      return !(cur && off.has(cur));
+    });
+  }
+  return `<h2>${fmt(cd.title)}</h2><div class="csub">${fmt(cd.sub)}</div>` + (ctx.map || "") +
+    lines.map((l) => lineHtml(l, ctx)).join("") + (cd.note ? `<div class="note">${fmt(cd.note)}</div>` : "");
 }
 
-async function unitHtml(u, rec) {
+// the map (2026-12-10, user: "kan man göra web kartan för units också, AoR, Aux och Mercs"): the game's map picture
+// with a dot per region (data/main_rome/map.json): green yours, red another faction's, grey abandoned (at the start, as
+// the play-as faction); gold = what the open page points to, blue = mercenary pools; a dot opens its region
+function mapHtml(M, P, gold, blue, sel, legend) {
+  const held = Object.fromEntries(P.regions.map((r) => [r.key, r.sub]));
+  let dots = "";
+  for (const [k, [x, y]] of Object.entries(M.pts)) {
+    const own = M.own[k];
+    const cls = gold.has(k) ? "g" : (blue.has(k) ? "m" : (!own ? "n" : (own === S.p ? "y" : "o")));
+    const r = (gold.has(k) || blue.has(k) || k === sel) ? 6 : 4.5;
+    const href = "#" + new URLSearchParams({ c: S.c, p: S.p, v: "regions", k, ko: S.ko || "" });
+    dots += `<a href="${href}"><circle class="${cls}${k === sel ? " sel" : ""}" cx="${x}" cy="${y}" r="${r}">` +
+      `<title>${esc(M.name[k] || k)} - ${esc(held[k] || "")}</title></circle></a>`;
+  }
+  const key = [["y", "Yours"], ["o", "Another faction's"], ["n", "Abandoned"]].concat(legend)
+    .map(([c, t]) => `<span><svg width="12" height="12"><circle class="${c}" cx="6" cy="6" r="5"/></svg> ${esc(t)}</span>`).join("");
+  const open = localStorage.getItem("encMap") !== "0" ? " open" : "";
+  return `<details class="rmap"${open} ontoggle="localStorage.setItem('encMap', this.open ? '1' : '0')"><summary>Map</summary>` +
+    `<div class="mapw"><img src="img/maps/paw_recruit_map.png" alt=""><svg viewBox="0 0 870 712">${dots}</svg></div>` +
+    `<div class="mkey">${key}</div></details>`;
+}
+
+async function unitHtml(u, rec, mapH) {
   const units = await get("data/units.json");
   const x = units[u];
   if (!x) return `<p class="d">No data for ${esc(u)}.</p>`;
@@ -93,6 +132,7 @@ async function unitHtml(u, rec) {
   return `<a class="back" href="${back}"><button>Back</button></a>
     <div class="up-head">${cardImg((rec && rec.card) || x.card, "card")}<div><h2>${esc(x.name)}</h2>
     <div class="d">${esc(x.head)}</div><p>${fmt(x.short || "")}</p></div></div>
+    ${mapH || ""}
     <div class="up-cols">
       <div><h3>Details</h3><table class="det">${det}</table></div>
       ${x.strengths.length ? `<div><h3>Strengths &amp; Weaknesses</h3>${x.strengths.map((s) => `<div>${fmt(s)}</div>`).join("")}</div>` : ""}
@@ -120,38 +160,59 @@ async function render() {
   $("camp").value = camp.key;
   const D = await campData(camp.key);
   const facs = D.site.factions;
-  // play-as: the Grand Campaign's regions and areas as that faction sees them at the start
-  $("play-l").style.display = D.site.regions_ok ? "" : "none";
-  if (D.site.regions_ok) {
-    if (!D.site.play.includes(S.p)) S.p = D.site.play.includes("rom_rome") ? "rom_rome" : D.site.play[0];
-    $("play").innerHTML = facs.filter((r) => D.site.play.includes(r.key))
-      .map((r) => `<option value="${esc(r.key)}">${esc(r.title)}</option>`).join("");
-    $("play").value = S.p;
-  }
+  // play-as: the Grand Campaign's regions and areas as that faction sees them at the start; in every campaign the
+  // faction of Skills and Guides (user 2026-12-10: "på GC kan vi välja vem vi ska spela som men inte på de andra")
+  const playable = D.site.regions_ok ? D.site.play : facs.map((r) => r.key);
+  if (!playable.includes(S.p)) S.p = playable.includes("rom_rome") ? "rom_rome" : (playable.find((k) => /rom(e|a)/.test(k)) || playable[0]);
+  $("play").innerHTML = facs.filter((r) => playable.includes(r.key))
+    .map((r) => `<option value="${esc(r.key)}">${esc(r.title)}</option>`).join("");
+  $("play").value = S.p;
+  const gc = D.site.regions_ok;
+  const M = gc ? await get(`data/${S.c}/map.json`) : null;
+  const P = gc ? await get(`data/${S.c}/play_${S.p}.json`) : null;
+  const off = koff();
+  // the check boxes: on Regions and Recruit areas
+  const showKinds = gc && (S.v === "regions" || S.v === "areas");
+  $("kinds").style.display = showKinds ? "" : "none";
+  if (showKinds) $("kinds").innerHTML = KINDS.map(([k, t]) =>
+    `<label><input type="checkbox" data-k="${k}"${off.has(k) ? "" : " checked"}> ${t}</label>`).join("");
+  let mapH = "";
   const views = VIEWS.filter(([v]) => D.site.regions_ok || (v !== "regions" && v !== "areas" && v !== "maps"));
   if (!views.find(([v]) => v === S.v)) S.v = "guides";
-  $("tabs").innerHTML = views.map(([v, name]) => `<a href="#${new URLSearchParams({ c: S.c, p: S.p || "", v, f: S.f || "" })}" class="${v === S.v ? "on" : ""}">${name}</a>`).join("");
+  $("tabs").innerHTML = views.map(([v, name]) => `<a href="#${new URLSearchParams({ c: S.c, p: S.p || "", v, f: S.f || "", ko: S.ko || "" })}" class="${v === S.v ? "on" : ""}">${name}</a>`).join("");
   // the faction for skills and guides: the one opened under Factions, else the play-as faction, else the first
   const fac = (S.f && facs.find((r) => r.key === S.f)) ? S.f : (S.p && facs.find((r) => r.key === S.p) ? S.p : facs[0].key);
   const facName = (facs.find((r) => r.key === fac) || {}).title || fac;
   let rows = [], card = null, title = "", sub = "", recOf = null;
   if (S.v === "regions" || S.v === "areas") {
-    const P = await get(`data/${S.c}/play_${S.p}.json`);
-    rows = S.v === "regions" ? P.regions : P.areas;
+    rows = S.v === "regions" ? P.regions : P.areas.filter((r) => !off.has(KIND_OF_SUB[r.sub]));
     title = S.v === "regions" ? "All regions" : "Recruit areas";
     sub = S.v === "regions" ? "What can I recruit here? Each region's units" : "AoR and auxiliary areas, mercenary pools";
     if (!S.k) S.k = S.v === "regions" ? (rows.find((r) => r.sub === "Yours") || rows[0]).key : rows[0].key;
+    if (S.v === "areas" && !rows.find((r) => r.key === S.k)) S.k = rows.length ? rows[0].key : null;
     card = (S.v === "regions" ? P.rcards : P.acards)[S.k];
     recOf = (u) => P.units[u];
+    if (S.v === "regions") {
+      // gold: with a box unchecked, the regions where you can recruit the checked kinds (as the game's Regions map)
+      const gold = new Set();
+      if (off.size) for (const [k, ks] of Object.entries(P.kinds || {})) if ([...ks].some((x) => !off.has(x))) gold.add(k);
+      const on = KINDS.filter(([k]) => !off.has(k)).map(([, t]) => t).join(" or ");
+      mapH = mapHtml(M, P, gold, new Set(), S.k, off.size ? [["g", on ? "You can recruit " + on + " here" : "Nothing checked"], ["sel", "This region"]] : [["sel", "This region"]]);
+    } else if (S.k) {
+      const merc = S.k.startsWith("merc_");
+      const regs = new Set(M.area[S.k] || []);
+      mapH = mapHtml(M, P, merc ? new Set() : regs, merc ? regs : new Set(), null, [[merc ? "m" : "g", merc ? "This mercenary pool's province" : "This area's regions"]]);
+    }
   } else if (S.v === "factions") {
     rows = facs; title = "Factions"; sub = "The playable factions' core units by reform";
     if (!S.k) S.k = fac;
     card = D.factions.cards[S.k];
     recOf = (u) => (D.factions.units[S.k] || {})[u];
+    if (gc) mapH = mapHtml(M, P, new Set(Object.keys(M.own).filter((k) => M.own[k] === S.k)), new Set(), null, [["g", "Held by this faction at the start"]]);
   } else if (S.v === "skills") {
     const sk = D.skills[fac] || { rows: [], cards: {} };
     rows = sk.rows.map((r) => Object.assign({}, r, { key: r.kind }));
-    title = "Skills and traditions"; sub = `Of ${facName}; another faction: open it under Factions`;
+    title = "Skills and traditions"; sub = `Of ${facName}; another faction: pick it in Play as, or open it under Factions`;
     if (!S.k || !sk.cards[S.k]) S.k = rows.length ? rows[0].key : null;
     card = sk.cards[S.k];
   } else if (S.v === "maps") {
@@ -168,10 +229,16 @@ async function render() {
   }
   drawList(title, sub, rows, S.k);
   if (S.u && recOf) {
+    // a unit's map: the regions whose buildings recruit it (AoR / auxiliary), the provinces whose pools hire it
+    const um = gc && M.unit[S.u];
+    const arr = (v) => (Array.isArray(v) ? v : []);
+    const uMap = um ? mapHtml(M, P, new Set(arr(um.r)), new Set(arr(um.m)), null,
+      [arr(um.r).length ? ["g", "Recruited here (its buildings)"] : null, arr(um.m).length ? ["m", "Its mercenary pools"] : null]
+        .filter(Boolean)) : "";
     $("card").innerHTML = `<p class="loading">Loading...</p>`;
-    $("card").innerHTML = await unitHtml(S.u, recOf(S.u));
+    $("card").innerHTML = await unitHtml(S.u, recOf(S.u), uMap);
   } else {
-    $("card").innerHTML = cardHtml(card, { units: !!recOf });
+    $("card").innerHTML = cardHtml(card, { units: !!recOf, kinds: gc && S.v === "regions", map: mapH });
   }
   const on = $("list").querySelector("li.on");
   if (on && !S.u) on.scrollIntoView({ block: "nearest" });
@@ -181,7 +248,13 @@ async function main() {
   camps = await get("data/camps.json");
   $("camp").innerHTML = camps.map((c) => `<option value="${esc(c.key)}">${esc(c.name)}</option>`).join("");
   $("camp").onchange = () => go({ c: $("camp").value, p: "", k: "", u: "", f: "" });
-  $("play").onchange = () => go({ p: $("play").value, k: "", u: "" });
+  $("play").onchange = () => go({ p: $("play").value, k: "", u: "", f: "" });
+  $("kinds").onchange = (e) => {
+    const k = e.target.dataset.k;
+    const off = koff();
+    if (e.target.checked) off.delete(k); else off.add(k);
+    go({ ko: [...off].sort().join("") });
+  };
   $("filter").oninput = () => drawList($("list-title").textContent, $("list-sub").innerHTML, lastList, S.k);
   $("list").onclick = (e) => {
     const li = e.target.closest("li");
