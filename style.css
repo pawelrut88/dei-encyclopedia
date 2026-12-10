@@ -1,0 +1,63 @@
+/* the in-game window's colours (paw_recruit_ui.lua INK, INK_DIM, INK_GOOD, INK_MID, GOLDF, INK_BAD) */
+:root {
+  --bg: #1c1610; --panel: #2a2118; --panel2: #33281c; --line: #5a4630; --sel: #4a3826;
+  --t: #e8daba; --d: #a8987a; --g: #7fbf63; --m: #e6aa50; --h: #f0d48c; --b: #d66e5a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--t); font: 15px/1.45 Georgia, "Times New Roman", serif; }
+header { padding: 10px 16px 0; background: var(--panel); border-bottom: 1px solid var(--line); }
+h1 { margin: 0; font-size: 22px; color: var(--h); font-variant: small-caps; letter-spacing: 1px; display: inline-block; }
+.pickers { display: inline-flex; gap: 16px; margin-left: 24px; vertical-align: middle; flex-wrap: wrap; }
+.pickers label { color: var(--d); }
+select, input { background: var(--panel2); color: var(--t); border: 1px solid var(--line); padding: 3px 6px; font: inherit; }
+nav { margin-top: 8px; display: flex; gap: 4px; flex-wrap: wrap; }
+nav a { padding: 5px 12px; color: var(--t); text-decoration: none; border: 1px solid var(--line); border-bottom: none;
+        background: var(--panel2); font-variant: small-caps; }
+nav a.on { background: var(--bg); color: var(--h); }
+main { display: grid; grid-template-columns: minmax(250px, 340px) 1fr; gap: 12px; padding: 12px 16px; }
+@media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+section { background: var(--panel); border: 1px solid var(--line); padding: 10px; min-width: 0; }
+.col-head h2 { margin: 0; font-size: 18px; color: var(--h); font-variant: small-caps; }
+#filter { width: 100%; margin: 8px 0; }
+#list { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - 230px); overflow-y: auto; }
+#list li { border: 1px solid var(--line); margin-bottom: 4px; padding: 4px 8px; cursor: pointer; background: var(--panel2); }
+#list li:hover { border-color: var(--d); }
+#list li.on { background: var(--sel); border-color: var(--h); }
+#list .r1 { display: flex; justify-content: space-between; gap: 8px; }
+#list .title { font-variant: small-caps; }
+#list li.on .title { color: var(--h); }
+#list .sub { color: var(--d); font-size: 13px; text-align: right; }
+#list .l2 { font-size: 13px; }
+#card h2 { margin: 0; font-size: 20px; font-variant: small-caps; }
+#card .csub { color: var(--d); margin-bottom: 10px; }
+#card .note { color: var(--d); margin-top: 14px; font-size: 13px; border-top: 1px solid var(--line); padding-top: 6px; }
+.ln { display: flex; align-items: center; gap: 10px; }
+.ln .tx { flex: 1; }
+.ln .val { white-space: nowrap; }
+.ln img.card { width: 36px; height: 86px; flex: none; }
+.ln img.icon { width: 30px; height: 48px; flex: none; }
+a.unit { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 10px; flex: 1; }
+a.unit:hover .tx { text-decoration: underline; }
+.k { margin-top: 6px; }
+.t { color: var(--t); } .d { color: var(--d); } .g { color: var(--g); } .m { color: var(--m); } .h { color: var(--h); }
+.b { color: var(--b); }
+/* unit page */
+.up-head { display: flex; gap: 14px; align-items: flex-start; }
+.up-head img { width: 54px; height: 128px; flex: none; }
+.up-head h2 { color: var(--h); }
+.up-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-top: 12px; }
+.up-cols h3, .up-desc h3 { margin: 0 0 6px; color: var(--h); font-size: 16px; font-variant: small-caps; text-align: center; }
+table.det { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.det td { padding: 1px 4px; }
+table.det td.v { text-align: right; white-space: nowrap; }
+.bar { width: 70px; height: 7px; background: #3d3226; }
+.bar i { display: block; height: 100%; background: #6aa84f; }
+.ab { display: flex; gap: 6px; align-items: center; font-size: 14px; margin-bottom: 2px; }
+.ab img { width: 18px; height: 18px; }
+.rec p, .up-desc p { margin: 0 0 6px; }
+.up-desc { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+.back { float: right; }
+button { background: var(--panel2); color: var(--t); border: 1px solid var(--line); padding: 3px 10px; font: inherit; cursor: pointer; }
+footer { color: var(--d); font-size: 13px; padding: 6px 16px 16px; }
+.loading { color: var(--d); }
+img.map { display: block; width: 100%; max-width: 1100px; height: auto; border: 1px solid var(--line); }
