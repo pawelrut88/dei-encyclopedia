@@ -5,7 +5,7 @@
 const $ = (id) => document.getElementById(id);
 const cache = {};
 // the build's stamp (tools/web_build.py writes it), so a browser never keeps old data after an update
-const BUILD = "684140698a";
+const BUILD = "f0dee69022";
 async function get(path) {
   if (!(path in cache)) cache[path] = fetch(path + "?v=" + BUILD).then((r) => { if (!r.ok) throw new Error(path + ": " + r.status); return r.json(); });
   return cache[path];
@@ -77,10 +77,53 @@ const KIND_OF_SUB = { "AoR": "a", "Auxiliary": "x", "Mercenaries": "m" };
 const KIND_OF_HEAD = { "Areas of recruitment (AoR)": "a", "Auxiliaries": "x", "Mercenaries": "m" };
 const koff = () => new Set((S.ko || "").split("").filter((k) => "axm".includes(k)));
 
+// the Factions check boxes (2026-12-10, user: "kan vi få på map också och för reforms units och ships"), as the
+// game's (check_items, fac_lines): Ships, then the faction's reforms (or "Land units" for a faction without reforms),
+// five boxes at most; S.fo = the unchecked keys ("ships", "land", reform numbers), comma-separated
+const fooff = () => new Set((S.fo || "").split(",").filter(Boolean));
+function facItems(cd) {
+  const rn = Array.isArray(cd.rn) ? cd.rn : [];
+  const items = [["ships", "Ships"]];
+  if (!rn.length) items.push(["land", "Land units"]);
+  rn.forEach((name, i) => { if (items.length < 5) items.push([String(i + 1), name]); });
+  return items;
+}
+// the game's shown(x): f = [levels, ship, AI-reform type, special reform]
+function facShown(f, off, nr) {
+  if (!f) return true;
+  const [lv, nv, gt, sp] = f;
+  if (nv === 1) return !off.has("ships");
+  let any = false;
+  if (nr === 0) any = !off.has("land"); else for (let n = 1; n <= nr; n++) if (!off.has(String(n))) any = true;
+  if (!any) return false;
+  if (nr === 0 || sp !== "" || gt !== "" || lv === "") return true;
+  for (const ch of String(lv)) if (!off.has(ch)) return true;
+  return false;
+}
+// a faction card's lines with the unchecked units left out, and the headings left without units (a group heading,
+// then a kind heading indented 8, as fac_lines writes them)
+function facFilter(cd, off) {
+  const nr = Array.isArray(cd.rn) ? cd.rn.length : 0;
+  const kept = cd.lines.filter((l) => !l.u || facShown(l.f, off, nr));
+  const out = kept.filter((l, i) => {
+    if (l.u) return true;
+    const lvl = l.n ? 2 : 1;
+    for (let j = i + 1; j < kept.length; j++) {
+      if (kept[j].u) return true;
+      if ((kept[j].n ? 2 : 1) <= lvl) return false;
+    }
+    return false;
+  });
+  return out.length ? out : [{ t: "None.", i: "d" }];   // as the game's card with nothing to show
+}
+
 function cardHtml(cd, ctx) {
   if (!cd) return `<p class="d">Pick a row on the left.</p>`;
   if (cd.html) return `<h2>${fmt(cd.title)}</h2>` + cd.html;   // a picture card (Maps)
   let lines = cd.lines;
+  if (ctx.fac) {
+    lines = facFilter(cd, fooff());
+  }
   if (ctx.kinds) {   // a region's card: leave out the groups of unchecked kinds (heading and its lines)
     const off = koff();
     let cur = null;
@@ -171,9 +214,10 @@ async function render() {
   const off = koff();
   // the check boxes: on Regions, Recruit areas and the Recruitment map
   const showKinds = gc && (S.v === "regions" || S.v === "areas" || (S.v === "maps" && (S.k || "recruit") === "recruit"));
+  const boxes = (items, set, grp) => items.map(([k, t]) =>
+    `<label><input type="checkbox" data-g="${grp}" data-k="${esc(k)}"${set.has(k) ? "" : " checked"}> ${esc(t)}</label>`).join("");
   $("kinds").style.display = showKinds ? "" : "none";
-  if (showKinds) $("kinds").innerHTML = KINDS.map(([k, t]) =>
-    `<label><input type="checkbox" data-k="${k}"${off.has(k) ? "" : " checked"}> ${t}</label>`).join("");
+  if (showKinds) $("kinds").innerHTML = boxes(KINDS, off, "ko");
   const views = VIEWS.filter(([v]) => D.site.regions_ok || (v !== "regions" && v !== "areas" && v !== "maps"));
   if (!views.find(([v]) => v === S.v)) S.v = "guides";
   $("tabs").innerHTML = views.map(([v, name]) => `<a href="#${new URLSearchParams({ c: S.c, p: S.p || "", v, f: S.f || "", ko: S.ko || "" })}" class="${v === S.v ? "on" : ""}">${name}</a>`).join("");
@@ -194,6 +238,7 @@ async function render() {
     if (!S.k) S.k = fac;
     card = D.factions.cards[S.k];
     recOf = (u) => (D.factions.units[S.k] || {})[u];
+    if (card && !S.u) { $("kinds").style.display = ""; $("kinds").innerHTML = boxes(facItems(card), fooff(), "fo"); }
   } else if (S.v === "skills") {
     const sk = D.skills[fac] || { rows: [], cards: {} };
     rows = sk.rows.map((r) => Object.assign({}, r, { key: r.kind }));
@@ -242,7 +287,7 @@ async function render() {
     $("card").innerHTML = `<p class="loading">Loading...</p>`;
     $("card").innerHTML = await unitHtml(S.u, recOf(S.u));
   } else {
-    $("card").innerHTML = cardHtml(card, { units: !!recOf, kinds: gc && S.v === "regions" });
+    $("card").innerHTML = cardHtml(card, { units: !!recOf, kinds: gc && S.v === "regions", fac: S.v === "factions" });
   }
   const on = $("list").querySelector("li.on");
   if (on && !S.u) on.scrollIntoView({ block: "nearest" });
@@ -255,6 +300,12 @@ async function main() {
   $("play").onchange = () => go({ p: $("play").value, k: "", u: "", f: "" });
   $("kinds").onchange = (e) => {
     const k = e.target.dataset.k;
+    if (e.target.dataset.g === "fo") {
+      const off = fooff();
+      if (e.target.checked) off.delete(k); else off.add(k);
+      go({ fo: [...off].sort().join(",") });
+      return;
+    }
     const off = koff();
     if (e.target.checked) off.delete(k); else off.add(k);
     go({ ko: [...off].sort().join("") });
@@ -264,7 +315,7 @@ async function main() {
     const li = e.target.closest("li");
     if (!li) return;
     const k = li.dataset.k;
-    const change = { k, u: "", r: "" };
+    const change = { k, u: "", r: "", fo: "" };
     if (S.v === "factions") change.f = k;   // skills and guides follow the faction opened here
     go(change);
   };
