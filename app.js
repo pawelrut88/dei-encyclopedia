@@ -7,7 +7,10 @@ const cache = {};
 // the build's stamp (tools/web_build.py writes it), so a browser never keeps old data after an update
 const BUILD = "f0dee69022";
 async function get(path) {
-  if (!(path in cache)) cache[path] = fetch(path + "?v=" + BUILD).then((r) => { if (!r.ok) throw new Error(path + ": " + r.status); return r.json(); });
+  // the Lua export writes an empty list as {}: every empty object becomes [] (2026-12-10, user: clicking a mercenary
+  // gave "x.limits.map is not a function"); an empty [] reads the same as an empty {} where a lookup was meant
+  if (!(path in cache)) cache[path] = fetch(path + "?v=" + BUILD).then((r) => { if (!r.ok) throw new Error(path + ": " + r.status); return r.text(); })
+    .then((t) => JSON.parse(t, (k, v) => (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0) ? [] : v));
   return cache[path];
 }
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
