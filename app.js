@@ -5,7 +5,7 @@
 const $ = (id) => document.getElementById(id);
 const cache = {};
 // the build's stamp (tools/web_build.py writes it), so a browser never keeps old data after an update
-const BUILD = "f0dee69022";
+const BUILD = "9625ea00df";
 async function get(path) {
   // the Lua export writes an empty list as {}: every empty object becomes [] (2026-12-10, user: clicking a mercenary
   // gave "x.limits.map is not a function"); an empty [] reads the same as an empty {} where a lookup was meant
@@ -120,6 +120,89 @@ function facFilter(cd, off) {
   return out.length ? out : [{ t: "None.", i: "d" }];   // as the game's card with nothing to show
 }
 
+// the skill tree (2026-12-12, user: "Kan vi göra både lists and trees? Både ingame och web"), laid out as the game's
+// skill panel: tree nodes [{n name, ic icon, x column, y row, p parent (1-based, 0 none), r ranks, e effects, d}].
+// Columns: each column a skill after another stands in gets a slot; a first skill without one sits over the middle
+// of the skills after it (the general's 7 skills over their 14). S.sn = the clicked skill (1-based).
+const TREE_W = 84, TREE_H = 118, TREE_GAP = 10, TREE_CH = 96;   // TREE_CH: a skill's height (style.css .tn)
+function treeLayout(tree) {
+  const childX = [...new Set(tree.filter((t) => t.p).map((t) => t.x))].sort((a, b) => a - b);
+  const slot = new Map(childX.map((x, i) => [x, i]));
+  const pos = tree.map((t) => slot.has(t.x) ? slot.get(t.x) : null);
+  tree.forEach((t, i) => {
+    if (pos[i] !== null) return;
+    const kids = tree.map((c, j) => (c.p === i + 1 ? pos[j] : null)).filter((v) => v !== null);
+    if (kids.length) pos[i] = kids.reduce((a, b) => a + b, 0) / kids.length;
+  });
+  // what is still without a place: its own slot after the others, in column order
+  let next = childX.length;
+  [...new Set(tree.filter((t, i) => pos[i] === null).map((t) => t.x))].sort((a, b) => a - b).forEach((x) => {
+    tree.forEach((t, i) => { if (pos[i] === null && t.x === x) pos[i] = next; });
+    next++;
+  });
+  const rowsY = [...new Set(tree.map((t) => t.y))].sort((a, b) => a - b);
+  const row = new Map(rowsY.map((y, i) => [y, i]));
+  const min = Math.min(...pos);
+  // two skills in one place (DeI's Pontus navy: Wardens of Pontus and Masters of the Sea both at column 20, row 4): the
+  // later one moves down to the first free row of its column, so both show
+  const taken = new Set();
+  return tree.map((t, i) => {
+    const left = (pos[i] - min) * (TREE_W + TREE_GAP);
+    let r = row.get(t.y);
+    while (taken.has(left + "," + r)) r++;
+    taken.add(left + "," + r);
+    return { left, top: r * TREE_H };
+  });
+}
+function ranksText(r) {
+  if (!Array.isArray(r) || !r.length) return "";
+  return "Rank " + r.join(" / ");
+}
+function treeHtml(cd) {
+  const tree = cd.tree;
+  const L = treeLayout(tree);
+  const w = Math.max(...L.map((p) => p.left)) + TREE_W, h = Math.max(...L.map((p) => p.top)) + TREE_CH;
+  const sel = Number(S.sn) >= 1 && Number(S.sn) <= tree.length ? Number(S.sn) : 0;
+  // lines: from under the skill to over each skill after it, with a bend half-way
+  const lines = tree.map((t, i) => {
+    if (!t.p) return "";
+    const a = L[t.p - 1], b = L[i];
+    const x1 = a.left + TREE_W / 2, y1 = a.top + TREE_CH, x2 = b.left + TREE_W / 2, y2 = b.top;
+    // another skill between them in the same column (the general's row-3 skills under a row-2 one): the line goes down
+    // the gap beside that column, on the parent's side, and into the skill's icon from the side, so it doesn't look
+    // like it comes from the skill above
+    const between = L.some((p, j) => j !== i && j !== t.p - 1 && p.left === b.left && p.top > a.top && p.top < b.top);
+    if (between) {
+      const side = x1 < x2 ? -1 : 1;
+      const gx = x2 + side * (TREE_W + TREE_GAP) / 2, iy = b.top + 24, my = y1 + (TREE_H - TREE_CH) / 2;
+      return `<path d="M${x1} ${y1} V${my} H${gx} V${iy} H${x2 + side * 15}"/>`;
+    }
+    const my = y1 + (y2 - y1) / 2;
+    return `<path d="M${x1} ${y1} V${my} H${x2} V${y2}"/>`;
+  }).join("");
+  const nodes = tree.map((t, i) => {
+    const href = "#" + new URLSearchParams(Object.assign({}, S, { sn: String(i + 1) })).toString();
+    const icon = t.ic ? `<img src="img/skills/${esc(t.ic)}.png" alt="">` : `<span class="noic"></span>`;
+    const rk = Array.isArray(t.r) && t.r.length ? `<span class="tr">${esc(t.r.join(" / "))}</span>` : "";
+    return `<a class="tn${sel === i + 1 ? " on" : ""}" href="${href}" style="left:${L[i].left}px;top:${L[i].top}px" ` +
+      `title="${esc(plain(t.n))}">${icon}<span class="tt">${fmt(t.n)}</span>${rk}</a>`;
+  }).join("");
+  let detail = `<p class="d">Click a skill for its effects. Under each skill: the rank each level needs.</p>`;
+  if (sel) {
+    const t = tree[sel - 1];
+    const par = t.p ? tree[t.p - 1].n : "";
+    const sub = [par ? "After " + par : "", ranksText(t.r)].filter(Boolean).join(" - ");
+    const fx = (Array.isArray(t.e) ? t.e : []).map(([x, g]) => `<div class="ln"><span class="tx ${g > 0 ? "g" : g < 0 ? "b" : "t"}">${fmt(x)}</span></div>`).join("");
+    detail = `<div class="ln k"><span class="tx h">${fmt(t.n)}</span></div>` +
+      (sub ? `<div class="ln"><span class="tx d">${fmt(sub)}</span></div>` : "") +
+      (fx || (t.d ? `<div class="ln"><span class="tx d">${fmt(t.d)}</span></div>` : ""));
+  }
+  return `<h2>${fmt(cd.title)}</h2><div class="csub">${fmt(cd.sub)}</div>` +
+    `<div class="tree-wrap"><div class="tree" style="width:${w}px;height:${h}px">` +
+    `<svg class="tree-lines" width="${w}" height="${h}">${lines}</svg>${nodes}</div></div>` +
+    `<div class="tree-detail">${detail}</div>` + (cd.note ? `<div class="note">${fmt(cd.note)}</div>` : "");
+}
+
 function cardHtml(cd, ctx) {
   if (!cd) return `<p class="d">Pick a row on the left.</p>`;
   if (cd.html) return `<h2>${fmt(cd.title)}</h2>` + cd.html;   // a picture card (Maps)
@@ -223,7 +306,7 @@ async function render() {
   if (showKinds) $("kinds").innerHTML = boxes(KINDS, off, "ko");
   const views = VIEWS.filter(([v]) => D.site.regions_ok || (v !== "regions" && v !== "areas" && v !== "maps"));
   if (!views.find(([v]) => v === S.v)) S.v = "guides";
-  $("tabs").innerHTML = views.map(([v, name]) => `<a href="#${new URLSearchParams({ c: S.c, p: S.p || "", v, f: S.f || "", ko: S.ko || "" })}" class="${v === S.v ? "on" : ""}">${name}</a>`).join("");
+  $("tabs").innerHTML = views.map(([v, name]) => `<a href="#${new URLSearchParams({ c: S.c, p: S.p || "", v, f: S.f || "", ko: S.ko || "", st: S.st || "" })}" class="${v === S.v ? "on" : ""}">${name}</a>`).join("");
   // the faction for skills and guides: the one opened under Factions, else the play-as faction, else the first
   const fac = (S.f && facs.find((r) => r.key === S.f)) ? S.f : (S.p && facs.find((r) => r.key === S.p) ? S.p : facs[0].key);
   const facName = (facs.find((r) => r.key === fac) || {}).title || fac;
@@ -248,6 +331,13 @@ async function render() {
     title = "Skills and traditions"; sub = `Of ${facName}; another faction: pick it in Play as, or open it under Factions`;
     if (!S.k || !sk.cards[S.k]) S.k = rows.length ? rows[0].key : null;
     card = sk.cards[S.k];
+    // List or Tree (S.st = "t"): the tree when the card has one (2026-12-12, user: both lists and trees)
+    if (card && Array.isArray(card.tree) && card.tree.length) {
+      const t = S.st === "t";
+      $("kinds").style.display = "";
+      $("kinds").innerHTML = `<label><input type="radio" name="st" data-g="st" data-k=""${t ? "" : " checked"}> List</label>` +
+        `<label><input type="radio" name="st" data-g="st" data-k="t"${t ? " checked" : ""}> Tree</label>`;
+    }
   } else if (S.v === "maps") {
     // the Grand Campaign's maps: Recruitment (2026-12-10, user: "stoppa karta under map inte under regions, areas of
     // recrutmen eller factions. När man trycker på kartan får man upp units till höger": the map left, the clicked
@@ -289,6 +379,8 @@ async function render() {
   if (S.u && recOf) {
     $("card").innerHTML = `<p class="loading">Loading...</p>`;
     $("card").innerHTML = await unitHtml(S.u, recOf(S.u));
+  } else if (S.v === "skills" && S.st === "t" && card && Array.isArray(card.tree) && card.tree.length) {
+    $("card").innerHTML = treeHtml(card);
   } else {
     $("card").innerHTML = cardHtml(card, { units: !!recOf, kinds: gc && S.v === "regions", fac: S.v === "factions" });
   }
@@ -303,6 +395,7 @@ async function main() {
   $("play").onchange = () => go({ p: $("play").value, k: "", u: "", f: "" });
   $("kinds").onchange = (e) => {
     const k = e.target.dataset.k;
+    if (e.target.dataset.g === "st") { go({ st: k, sn: "" }); return; }
     if (e.target.dataset.g === "fo") {
       const off = fooff();
       if (e.target.checked) off.delete(k); else off.add(k);
@@ -318,7 +411,7 @@ async function main() {
     const li = e.target.closest("li");
     if (!li) return;
     const k = li.dataset.k;
-    const change = { k, u: "", r: "", fo: "" };
+    const change = { k, u: "", r: "", fo: "", sn: "" };
     if (S.v === "factions") change.f = k;   // skills and guides follow the faction opened here
     go(change);
   };

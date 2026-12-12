@@ -76,3 +76,17 @@ circle.g { fill: #f0c040; } circle.m { fill: #4a8ee0; }
 circle.sel { fill: #fff4d0; stroke-width: 2.5; }
 .mapw a:hover circle { stroke: #fff; stroke-width: 2; }
 .mkey { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--d); margin-top: 4px; }
+/* skill tree (2026-12-12): the game's columns and rows; app.js treeHtml (TREE_W 84, TREE_H 118, TREE_CH 96) */
+.tree-wrap { overflow-x: auto; padding: 4px 0 8px; }
+.tree { position: relative; margin: 0 auto; }
+.tree-lines { position: absolute; left: 0; top: 0; pointer-events: none; }
+.tree-lines path { fill: none; stroke: #b8923f; stroke-width: 2; }
+.tn { position: absolute; width: 84px; display: flex; flex-direction: column; align-items: center; text-decoration: none;
+      color: var(--t); text-align: center; font-size: 12px; line-height: 1.15; height: 96px; }
+.tn img, .tn .noic { width: 30px; height: 48px; border: 1px solid var(--line); background: var(--panel2); }
+.tn:hover img { border-color: var(--d); }
+.tn.on img { border-color: var(--h); box-shadow: 0 0 6px var(--h); }
+.tn .tt { margin-top: 2px; max-height: 2.4em; overflow: hidden; }
+.tn.on .tt { color: var(--h); }
+.tn .tr { color: var(--d); font-size: 11px; }
+.tree-detail { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; min-height: 80px; }
