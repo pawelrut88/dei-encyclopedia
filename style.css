@@ -90,3 +90,20 @@ circle.sel { fill: #fff4d0; stroke-width: 2.5; }
 .tn.on .tt { color: var(--h); }
 .tn .tr { color: var(--d); font-size: 11px; }
 .tree-detail { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; min-height: 80px; }
+/* building browser (2026-12-12): app.js bLevelHtml, bTreeHtml (BT_W 96, BT_H 112, BT_CH 86); icons 50x50 */
+.bic { width: 50px; height: 50px; flex: none; border: 1px solid var(--line); background: var(--panel2); display: inline-block; }
+.bic.big { width: 66px; height: 66px; }
+.tn.bn { width: 96px; height: 86px; }
+.tn.bn img, .tn.bn .noic { width: 50px; height: 50px; }
+.bl-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 6px; }
+.bl-head h3 { margin: 0; color: var(--h); font-size: 17px; }
+.bl-head p { margin: 4px 0 0; }
+.blev { border-top: 1px solid var(--line); padding: 10px 0 8px; }
+.blev.on { background: var(--sel); }
+#card h4 { margin: 10px 0 4px; color: var(--h); font-size: 14px; font-variant: small-caps; }
+table.det.bpg { width: auto; }
+table.bpg td { padding: 1px 14px 1px 0; }
+.tree-detail a, .blev a { color: var(--m); }
+.blev a.unit, .tree-detail a.unit { color: var(--t); }
+details.breg { margin-top: 6px; color: var(--d); }
+details.breg summary { cursor: pointer; }

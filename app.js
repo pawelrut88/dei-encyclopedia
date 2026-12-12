@@ -5,7 +5,7 @@
 const $ = (id) => document.getElementById(id);
 const cache = {};
 // the build's stamp (tools/web_build.py writes it), so a browser never keeps old data after an update
-const BUILD = "9625ea00df";
+const BUILD = "664c6277bb";
 async function get(path) {
   // the Lua export writes an empty list as {}: every empty object becomes [] (2026-12-10, user: clicking a mercenary
   // gave "x.limits.map is not a function"); an empty [] reads the same as an empty {} where a lookup was meant
@@ -31,7 +31,7 @@ const MAPS = [
 ];
 let camps = [];      // [{key, name, regions_ok}]
 const VIEWS = [
-  ["regions", "Regions"], ["areas", "Recruit areas"], ["factions", "Factions"], ["skills", "Skills"], ["guides", "Guides"], ["maps", "Maps"],
+  ["regions", "Regions"], ["areas", "Recruit areas"], ["factions", "Factions"], ["skills", "Skills"], ["buildings", "Buildings"], ["guides", "Guides"], ["maps", "Maps"],
 ];
 
 function readHash() {
@@ -203,6 +203,163 @@ function treeHtml(cd) {
     `<div class="tree-detail">${detail}</div>` + (cd.note ? `<div class="note">${fmt(cd.note)}</div>` : "");
 }
 
+// the building browser (2026-12-12, user: "building browser next"): data/<camp>/buildings.json (tools/gen_enc_buildings.py)
+// F faction -> {g its chains, v its variant keys (faction, subculture, culture), m military group}; C chain -> {n game
+// label, lv levels, g list group}; B level -> {l level, c cost, t turns, fx effects, up upgrades, re resource, te
+// technologies, cap, pg DeI growth [own, foreign], sp DeI supply [food, share, storage], un units}; N level -> {variant:
+// [name, icon, short]}; U unit -> [name, regional]; M group -> units. S.k = chain, S.sn = level key, S.st "t" = tree.
+// a level's variant for the faction: its own, else its subculture's, else its culture's, else the one for all (the most
+// specific one decides; a variant with disables (4th value 1) means the faction can't build the level). Name and icon:
+// that variant's, else (no text in it) the next one's with a name
+function bVar(BD, fac, b) {
+  const n = BD.N[b] || {};
+  return (BD.F[fac] || { v: [] }).v.concat([""]).filter((k) => n[k]).map((k) => n[k]);
+}
+function bName(BD, fac, b) {
+  const vs = bVar(BD, fac, b);
+  const named = vs.find((v) => v[0]) || Object.values(BD.N[b] || {}).find((v) => v[0]);
+  if (vs.length) return [named ? named[0] : b, vs[0][1] || (named || [])[1] || "", vs[0][2] || (named || [])[2] || ""];
+  return Object.values(BD.N[b] || {})[0] || [b, "", ""];
+}
+// a level the faction can build: the game shows no level without a variant for the faction (DeI: the Getae's, Sparta's,
+// Athens' own levels in shared chains), nor one whose variant disables it
+function bHas(BD, fac, b) {
+  const vs = bVar(BD, fac, b);
+  return vs.length > 0 && !vs[0][3];
+}
+const bLevels = (BD, fac, ch) => BD.C[ch].lv.filter((b) => bHas(BD, fac, b));
+const bIcon = (ic, cls) => ic ? `<img class="${cls || "bic"}" loading="lazy" src="img/b/${esc(ic)}.png" alt="">` : `<span class="${cls || "bic"} noic"></span>`;
+const pct = (v) => (v > 0 ? "+" : "") + (Math.round(v * 10000) / 100) + "%";
+function bLevelHtml(BD, fac, b, units) {
+  const x = BD.B[b], [name, ic, short] = bName(BD, fac, b);
+  const ch = Object.keys(BD.C).find((c) => BD.C[c].lv.includes(b));
+  const out = [`<div class="bl-head">${bIcon(ic, "bic big")}<div><h3>${fmt(name)}</h3>` +
+    `<div class="d">Level ${x.l}${ch && BD.C[ch].n ? " - " + fmt(BD.C[ch].n) : ""}</div>${short ? `<p>${fmt(short)}</p>` : ""}</div></div>`];
+  const line = (t, c) => `<div class="ln"><span class="tx ${c || "t"}">${t}</span></div>`;
+  out.push(line(`Cost ${x.c.toLocaleString("en")}, ${x.t} turn${x.t === 1 ? "" : "s"} to build`));
+  // the level's technology from the faction's own tree (F.t): the table lists one per culture's tree (up to 12); one
+  // from another tree doesn't lock the level (checked in game 2026-12-12: Carthage's construction list showed the lock
+  // on exactly the 3 levels with a technology from its own tree; barbarians build their level-2 city in the Grand
+  // Campaign although its only listed technology is an Empire Divided one)
+  if (x.te) {
+    const tree = new Set((BD.F[fac] || {}).t || []);
+    const own = [...new Set(x.te.filter((t) => tree.has(t)).map((t) => BD.T[t]))];
+    if (own.length) out.push(line("Needs the technology " + own.map(fmt).join(" or "), "m"));
+  }
+  if (x.re) out.push(line("Needs the resource " + fmt(x.re) + " in the region", "m"));
+  if (x.cap) out.push(line("Only in the capital", "m"));
+  if (x.up) {
+    const ups = x.up.filter((u) => bHas(BD, fac, u));
+    const own = ups.filter((u) => ch && BD.C[ch].lv.includes(u)), other = ups.filter((u) => !own.includes(u));
+    const link = (u) => `<a href="#${new URLSearchParams(Object.assign({}, S, { sn: u, u: "" }))}">${fmt(bName(BD, fac, u)[0])}</a>`;
+    if (own.length) out.push(line("Upgrades to " + own.map(link).join(", ")));
+    for (const u of other) {
+      const oc = Object.keys(BD.C).find((c) => BD.C[c].lv.includes(u));
+      const href = "#" + new URLSearchParams(Object.assign({}, S, { k: oc || "", sn: u, u: "" }));
+      const nm = fmt(bName(BD, fac, u)[0]);
+      out.push(line(oc && BD.F[fac].g.includes(oc) ? `Upgrades to <a href="${href}">${nm}</a> (another building)` : `Upgrades to ${nm} (another building)`));
+    }
+  }
+  out.push(`<h4>Effects</h4>`);
+  out.push(x.fx.length ? x.fx.map(([t, g]) => line(fmt(t), g > 0 ? "g" : g < 0 ? "b" : "t")).join("") : line("None.", "d"));
+  // DeI's scripts: population growth (population_modifiers.lua) and supply (supply_system_buildings.lua)
+  if (x.pg) {
+    const cls = ["Upper class", "Middle class", "Lower class", "Foreigners"];
+    out.push(`<h4>Population growth a year (DeI)</h4><table class="det bpg"><tr><td></td><td class="v">Your religion</td>` +
+      `<td class="v">Another religion</td></tr>` + cls.map((c, i) => `<tr><td>${c}</td><td class="v">${pct(x.pg[0][i])}</td>` +
+      `<td class="v">${pct(x.pg[1][i])}</td></tr>`).join("") + `</table>` +
+      line("Split over the turns of a year; \"religion\" is the region's main culture.", "d"));
+  }
+  if (x.sp) {
+    const [food, share, store] = x.sp, s = [];
+    if (food) s.push(line((food > 0 ? "+" : "") + food + " food a turn", food > 0 ? "g" : "b"));
+    // supply_system_production.lua: the share is of the region's base food (fertility, season), and each supply building
+    // in the region's slots replaces the share of the one before (population_supply.md B: "last one wins")
+    if (share) s.push(line(pct(share) + " of the region's base food (fertility and season); a region with several supply buildings gets only the share of the last one in its building slots, even if that is none", "g"));
+    if (store) s.push(line("+" + store + " storage", "g"));
+    if (s.length) out.push(`<h4>Supply (DeI)</h4>` + s.join(""));
+  }
+  if (x.un) {
+    const mg = new Set(BD.M[(BD.F[fac] || {}).m] || []);
+    const us = x.un.filter((u) => mg.has(u));
+    // names from the unit pages (data/units.json: the ships' too), else the building data's
+    const uName = (u) => (units && units[u] && units[u].name) || BD.U[u][0];
+    const byName = (a, b) => uName(a).localeCompare(uName(b));
+    const core = us.filter((u) => !BD.U[u][1]).sort(byName), reg = us.filter((u) => BD.U[u][1]).sort(byName);
+    if (core.length || reg.length) out.push(`<h4>Units</h4>` + line("Which of these you can recruit also depends on your reforms (see Factions).", "d"));
+    for (const u of core) {
+      const href = "#" + new URLSearchParams(Object.assign({}, S, { u }));
+      const card = units && units[u] ? units[u].card : null;
+      out.push(`<div class="ln"><a class="unit" href="${href}">${cardImg(card)}<span class="tx t">${fmt(uName(u))}</span></a></div>`);
+    }
+    if (reg.length) {
+      const names = reg.map((u) => `<a href="#${new URLSearchParams(Object.assign({}, S, { u }))}">${fmt(uName(u))}</a>`);
+      out.push(`<details class="breg"><summary>${reg.length} regional unit${reg.length === 1 ? "" : "s"}: only in regions with ` +
+        `their resource (see Regions and Recruit areas)</summary><div class="d">${names.join(", ")}</div></details>`);
+    }
+  }
+  return out.join("");
+}
+// a chain's levels as a tree through its upgrades: a level's column is the middle of the levels it upgrades to, its row
+// its level number
+const BT_W = 96, BT_H = 112, BT_GAP = 10, BT_CH = 86;
+function bTreeHtml(BD, fac, ch, sel) {
+  const lv = bLevels(BD, fac, ch), inC = new Set(lv);
+  const kids = Object.fromEntries(lv.map((b) => [b, (BD.B[b].up || []).filter((u) => inC.has(u))]));
+  const hasPar = new Set(lv.flatMap((b) => kids[b]));
+  const col = {}, seen = new Set();
+  let next = 0;
+  const place = (b) => {
+    seen.add(b);
+    const ks = kids[b].filter((k) => !seen.has(k) && BD.B[k].l > BD.B[b].l);
+    ks.forEach(place);
+    const cs = kids[b].filter((k) => k in col && BD.B[k].l > BD.B[b].l).map((k) => col[k]);
+    col[b] = cs.length ? (Math.min(...cs) + Math.max(...cs)) / 2 : next++;
+  };
+  lv.filter((b) => !hasPar.has(b)).forEach((b) => { if (!seen.has(b)) place(b); });
+  lv.forEach((b) => { if (!seen.has(b)) place(b); });
+  const minL = Math.min(...lv.map((b) => BD.B[b].l));
+  const taken = new Set();
+  const pos = {};
+  for (const b of lv) {
+    let r = BD.B[b].l - minL;
+    while (taken.has(col[b] + "," + r)) r++;
+    taken.add(col[b] + "," + r);
+    pos[b] = { left: col[b] * (BT_W + BT_GAP), top: r * BT_H };
+  }
+  const w = Math.max(...lv.map((b) => pos[b].left)) + BT_W, h = Math.max(...lv.map((b) => pos[b].top)) + BT_CH;
+  let lines = "";
+  for (const b of lv) for (const k of kids[b]) {
+    const a = pos[b], c = pos[k];
+    if (c.top <= a.top) continue;
+    const x1 = a.left + BT_W / 2, y1 = a.top + 52, x2 = c.left + BT_W / 2, y2 = c.top;
+    const my = y2 - (BT_H - BT_CH) / 2 - 4;
+    lines += `<path d="M${x1} ${y1} V${my} H${x2} V${y2}"/>`;
+  }
+  const nodes = lv.map((b) => {
+    const [n, ic] = bName(BD, fac, b);
+    const href = "#" + new URLSearchParams(Object.assign({}, S, { sn: b, u: "" }));
+    return `<a class="tn bn${sel === b ? " on" : ""}" href="${href}" style="left:${pos[b].left}px;top:${pos[b].top}px" title="${esc(plain(n))}">` +
+      `${bIcon(ic)}<span class="tt">${fmt(n)}</span></a>`;
+  }).join("");
+  return `<div class="tree-wrap"><div class="tree" style="width:${w}px;height:${h}px">` +
+    `<svg class="tree-lines" width="${w}" height="${h}">${lines}</svg>${nodes}</div></div>`;
+}
+async function buildingsCard(BD, fac, facName, ch) {
+  if (!ch) return `<p class="d">Pick a building on the left.</p>`;
+  const units = await get("data/units.json");
+  const lv = bLevels(BD, fac, ch);
+  const [n0] = bName(BD, fac, lv[0]);
+  const head = `<h2>${fmt(n0)}</h2><div class="csub">${esc(BD.C[ch].g)}${BD.C[ch].n ? " - " + fmt(BD.C[ch].n) : ""} - ` +
+    `${lv.length} level${lv.length === 1 ? "" : "s"}, as ${esc(facName)} builds it</div>`;
+  if (S.st === "t") {
+    const sel = lv.includes(S.sn) ? S.sn : null;
+    return head + bTreeHtml(BD, fac, ch, sel) + `<div class="tree-detail">` +
+      (sel ? bLevelHtml(BD, fac, sel, units) : `<p class="d">Click a level for what it costs and does.</p>`) + `</div>`;
+  }
+  return head + lv.map((b) => `<div class="blev${S.sn === b ? " on" : ""}" id="bl-${esc(b)}">${bLevelHtml(BD, fac, b, units)}</div>`).join("");
+}
+
 function cardHtml(cd, ctx) {
   if (!cd) return `<p class="d">Pick a row on the left.</p>`;
   if (cd.html) return `<h2>${fmt(cd.title)}</h2>` + cd.html;   // a picture card (Maps)
@@ -275,7 +432,7 @@ function drawList(title, sub, rows, selKey) {
   $("list-sub").innerHTML = fmt(sub || "");
   lastList = rows;
   const f = $("filter").value.trim().toLowerCase();
-  $("list").innerHTML = rows.filter((r) => !f || (plain(r.title) + " " + plain(r.sub)).toLowerCase().includes(f))
+  $("list").innerHTML = rows.filter((r) => !f || (plain(r.title) + " " + plain(r.sub) + " " + (r.s || "")).toLowerCase().includes(f))
     .map((r) => `<li data-k="${esc(r.key)}" class="${r.key === selKey ? "on" : ""}"><div class="r1"><span class="title">${esc(r.title)}</span>` +
       `<span class="sub">${esc(r.sub || "")}</span></div><div class="l2">${fmt(r.line2 || "")}</div></li>`).join("");
 }
@@ -310,7 +467,7 @@ async function render() {
   // the faction for skills and guides: the one opened under Factions, else the play-as faction, else the first
   const fac = (S.f && facs.find((r) => r.key === S.f)) ? S.f : (S.p && facs.find((r) => r.key === S.p) ? S.p : facs[0].key);
   const facName = (facs.find((r) => r.key === fac) || {}).title || fac;
-  let rows = [], card = null, title = "", sub = "", recOf = null;
+  let rows = [], card = null, title = "", sub = "", recOf = null, BD = null;
   if (S.v === "regions" || S.v === "areas") {
     rows = S.v === "regions" ? P.regions : P.areas.filter((r) => !off.has(KIND_OF_SUB[r.sub]));
     title = S.v === "regions" ? "All regions" : "Recruit areas";
@@ -338,6 +495,33 @@ async function render() {
       $("kinds").innerHTML = `<label><input type="radio" name="st" data-g="st" data-k=""${t ? "" : " checked"}> List</label>` +
         `<label><input type="radio" name="st" data-g="st" data-k="t"${t ? " checked" : ""}> Tree</label>`;
     }
+  } else if (S.v === "buildings") {
+    BD = await get(`data/${S.c}/buildings.json`);
+    const F = BD.F[fac];
+    if (F) {
+      const gi = (c) => BD.G.indexOf(BD.C[c].g);
+      rows = F.g.filter((c) => bLevels(BD, fac, c).length).sort((a, b) => gi(a) - gi(b)).map((c) => {
+        const lv = bLevels(BD, fac, c), names = [...new Set(lv.map((b) => plain(bName(BD, fac, b)[0])))];
+        return { key: c, title: names[0], sub: BD.C[c].g, n: names,
+          line2: esc(names.slice(1, 5).join(" / ") + (names.length > 5 ? " ..." : "")), s: names.join(" ") + " " + (BD.C[c].n || "") };
+      });
+    }
+    // two chains with the same first name (the minor settlements' "Roman Hamlet" per resource, two "Consecrated
+    // Ground"): the game's chain label, else what its key says (resource, minor settlement, region)
+    const cnt = {};
+    rows.forEach((r) => { cnt[r.title] = (cnt[r.title] || 0) + 1; });
+    const hint = (c) => {
+      const m = c.match(/minor_([a-z_]+)$/) || c.match(/quarter_([a-z]+)_chain$/);
+      const h = m ? m[1] : (/_minor$/.test(c) ? "minor settlement" : "");
+      return h ? h.replace(/_/g, " ").replace(/^./, (x) => x.toUpperCase()) : "";
+    };
+    rows.forEach((r) => { if (cnt[r.title] > 1) { const h = plain(BD.C[r.key].n) || hint(r.key); if (h) r.title += " (" + h + ")"; } });
+    title = "Buildings"; sub = `What ${facName} can build; another faction: pick it in Play as, or open it under Factions`;
+    if (!S.k || !rows.find((r) => r.key === S.k)) S.k = rows.length ? rows[0].key : null;
+    $("kinds").style.display = "";
+    const t = S.st === "t";
+    $("kinds").innerHTML = `<label><input type="radio" name="st" data-g="st" data-k=""${t ? "" : " checked"}> List</label>` +
+      `<label><input type="radio" name="st" data-g="st" data-k="t"${t ? " checked" : ""}> Tree</label>`;
   } else if (S.v === "maps") {
     // the Grand Campaign's maps: Recruitment (2026-12-10, user: "stoppa karta under map inte under regions, areas of
     // recrutmen eller factions. När man trycker på kartan får man upp units till höger": the map left, the clicked
@@ -379,6 +563,10 @@ async function render() {
   if (S.u && recOf) {
     $("card").innerHTML = `<p class="loading">Loading...</p>`;
     $("card").innerHTML = await unitHtml(S.u, recOf(S.u));
+  } else if (S.v === "buildings") {
+    $("card").innerHTML = await buildingsCard(BD, fac, facName, S.k);
+    const el = S.sn && S.st !== "t" && document.getElementById("bl-" + S.sn);
+    if (el) el.scrollIntoView({ block: "nearest" });
   } else if (S.v === "skills" && S.st === "t" && card && Array.isArray(card.tree) && card.tree.length) {
     $("card").innerHTML = treeHtml(card);
   } else {
@@ -395,7 +583,7 @@ async function main() {
   $("play").onchange = () => go({ p: $("play").value, k: "", u: "", f: "" });
   $("kinds").onchange = (e) => {
     const k = e.target.dataset.k;
-    if (e.target.dataset.g === "st") { go({ st: k, sn: "" }); return; }
+    if (e.target.dataset.g === "st") { go({ st: k, sn: S.v === "buildings" ? S.sn : "" }); return; }
     if (e.target.dataset.g === "fo") {
       const off = fooff();
       if (e.target.checked) off.delete(k); else off.add(k);
