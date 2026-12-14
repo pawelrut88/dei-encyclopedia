@@ -5,7 +5,7 @@
 const $ = (id) => document.getElementById(id);
 const cache = {};
 // the build's stamp (tools/web_build.py writes it), so a browser never keeps old data after an update
-const BUILD = "3b953b5391b";
+const BUILD = "3dc351ddd3";
 async function get(path) {
   // the Lua export writes an empty list as {}: every empty object becomes [] (2026-12-10, user: clicking a mercenary
   // gave "x.limits.map is not a function"); an empty [] reads the same as an empty {} where a lookup was meant
@@ -309,7 +309,7 @@ function bLevelHtml(BD, fac, b, units) {
     if (reg.length) {
       const names = reg.map((u) => `<a href="#${new URLSearchParams(Object.assign({}, S, { u }))}">${fmt(uName(u))}</a>`);
       out.push(`<details class="breg"><summary>${reg.length} regional unit${reg.length === 1 ? "" : "s"}: only in regions with ` +
-        `their resource (see Regions and Recruit areas)</summary><div class="d">${names.join(", ")}</div></details>`);
+        `their resource${S.c === "main_rome" ? " (see Regions and Recruit areas)" : ""}</summary><div class="d">${names.join(", ")}</div></details>`);
     }
   }
   // the full description, as in the game's building details
