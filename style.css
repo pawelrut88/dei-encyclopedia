@@ -35,6 +35,9 @@ section { background: var(--panel); border: 1px solid var(--line); padding: 10px
 .ln .tx { flex: 1; }
 .ln .val { white-space: nowrap; }
 .ln img.card { width: 36px; height: 86px; flex: none; }
+.ln img.need { width: 32px; height: 32px; flex: none; }
+.ln.fx { gap: 8px; min-height: 26px; } .ln.fx img, .ln.fx i { width: 24px; height: 24px; flex: none; }
+.bdesc { margin: 4px 0 8px; line-height: 1.5; max-width: 75ch; }
 .ln img.icon { width: 30px; height: 48px; flex: none; }
 a.unit { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 10px; flex: 1; }
 a.unit:hover .tx { text-decoration: underline; }

@@ -5,7 +5,7 @@
 const $ = (id) => document.getElementById(id);
 const cache = {};
 // the build's stamp (tools/web_build.py writes it), so a browser never keeps old data after an update
-const BUILD = "664c6277bb";
+const BUILD = "3b953b5391b";
 async function get(path) {
   // the Lua export writes an empty list as {}: every empty object becomes [] (2026-12-10, user: clicking a mercenary
   // gave "x.limits.map is not a function"); an empty [] reads the same as an empty {} where a lookup was meant
@@ -205,9 +205,9 @@ function treeHtml(cd) {
 
 // the building browser (2026-12-12, user: "building browser next"): data/<camp>/buildings.json (tools/gen_enc_buildings.py)
 // F faction -> {g its chains, v its variant keys (faction, subculture, culture), m military group}; C chain -> {n game
-// label, lv levels, g list group}; B level -> {l level, c cost, t turns, fx effects, up upgrades, re resource, te
+// label, lv levels, g list group}; B level -> {l level, c cost, t turns, fx effects [text, good 1 / bad -1, icon] in the game's order, ga garrison [group, count] (F.gu: group -> units), up upgrades, re resource, te
 // technologies, cap, pg DeI growth [own, foreign], sp DeI supply [food, share, storage], un units}; N level -> {variant:
-// [name, icon, short]}; U unit -> [name, regional]; M group -> units. S.k = chain, S.sn = level key, S.st "t" = tree.
+// [name, icon, short, 1 = disabled, description's number in X]}; X descriptions; TI technology -> icon; rk resource key; U unit -> [name, regional]; M group -> units. S.k = chain, S.sn = level key, S.st "t" = tree.
 // a level's variant for the faction: its own, else its subculture's, else its culture's, else the one for all (the most
 // specific one decides; a variant with disables (4th value 1) means the faction can't build the level). Name and icon:
 // that variant's, else (no text in it) the next one's with a name
@@ -236,17 +236,23 @@ function bLevelHtml(BD, fac, b, units) {
   const out = [`<div class="bl-head">${bIcon(ic, "bic big")}<div><h3>${fmt(name)}</h3>` +
     `<div class="d">Level ${x.l}${ch && BD.C[ch].n ? " - " + fmt(BD.C[ch].n) : ""}</div>${short ? `<p>${fmt(short)}</p>` : ""}</div></div>`];
   const line = (t, c) => `<div class="ln"><span class="tx ${c || "t"}">${t}</span></div>`;
+  // a need with its icon (the game's technology picture, the Resources map's icon): img/t, img/r
+  const need = (kind, i, t) => `<div class="ln">${i ? `<img class="need" loading="lazy" src="img/${kind}/${esc(i)}.png" alt="">` : ""}<span class="tx m">${t}</span></div>`;
   out.push(line(`Cost ${x.c.toLocaleString("en")}, ${x.t} turn${x.t === 1 ? "" : "s"} to build`));
+  // as on the game's own building page: 40% of the cost, ruined 80% (133 levels read in game 2026-12-13)
+  const part = (p) => Math.floor(x.c * p + 0.5).toLocaleString("en");
+  if (x.c) out.push(line(`Repair cost ${part(0.4)}, if ruined ${part(0.8)}`));
   // the level's technology from the faction's own tree (F.t): the table lists one per culture's tree (up to 12); one
   // from another tree doesn't lock the level (checked in game 2026-12-12: Carthage's construction list showed the lock
   // on exactly the 3 levels with a technology from its own tree; barbarians build their level-2 city in the Grand
   // Campaign although its only listed technology is an Empire Divided one)
   if (x.te) {
     const tree = new Set((BD.F[fac] || {}).t || []);
-    const own = [...new Set(x.te.filter((t) => tree.has(t)).map((t) => BD.T[t]))];
-    if (own.length) out.push(line("Needs the technology " + own.map(fmt).join(" or "), "m"));
+    const own = new Map(x.te.filter((t) => tree.has(t)).map((t) => [BD.T[t], BD.TI[t]]));
+    let k = 0;
+    for (const [n, i] of own) out.push(need("t", i, (k++ ? "or the technology " : "Needs the technology ") + fmt(n)));
   }
-  if (x.re) out.push(line("Needs the resource " + fmt(x.re) + " in the region", "m"));
+  if (x.re) out.push(need("r", x.rk, "Needs the resource " + fmt(x.re) + " in the region"));
   if (x.cap) out.push(line("Only in the capital", "m"));
   if (x.up) {
     const ups = x.up.filter((u) => bHas(BD, fac, u));
@@ -261,7 +267,15 @@ function bLevelHtml(BD, fac, b, units) {
     }
   }
   out.push(`<h4>Effects</h4>`);
-  out.push(x.fx.length ? x.fx.map(([t, g]) => line(fmt(t), g > 0 ? "g" : g < 0 ? "b" : "t")).join("") : line("None.", "d"));
+  out.push(x.fx.length ? x.fx.map(([t, g, i]) => `<div class="ln fx">${i ? `<img loading="lazy" src="img/e/${esc(i)}.png" alt="">` : "<i></i>"}` +
+    `<span class="tx ${g > 0 ? "g" : g < 0 ? "b" : "t"}">${fmt(t)}</span></div>`).join("") : line("None.", "d"));
+  // the garrison: n of every unit of a group the faction may have, as on the game's page (a big port: ships and marines)
+  if (x.ga) {
+    const gu = (BD.F[fac] || {}).gu || {}, sum = new Map();
+    const nm = (u) => fmt((units && units[u] && units[u].name) || BD.U[u][0]);
+    for (const [k, n] of x.ga) for (const u of gu[k] || []) sum.set(nm(u), (sum.get(nm(u)) || 0) + n);
+    if (sum.size) out.push(`<h4>Garrison</h4>` + [...sum].map(([t, n]) => line(`${n} ${t}`)).join(""));
+  }
   // DeI's scripts: population growth (population_modifiers.lua) and supply (supply_system_buildings.lua)
   if (x.pg) {
     const cls = ["Upper class", "Middle class", "Lower class", "Foreigners"];
@@ -298,6 +312,9 @@ function bLevelHtml(BD, fac, b, units) {
         `their resource (see Regions and Recruit areas)</summary><div class="d">${names.join(", ")}</div></details>`);
     }
   }
+  // the full description, as in the game's building details
+  const tx = (bVar(BD, fac, b).find((v) => v[4]) || [])[4];
+  if (tx) out.push(`<h4>Description</h4><p class="bdesc">${fmt(BD.X[tx - 1])}</p>`);
   return out.join("");
 }
 // a chain's levels as a tree through its upgrades: a level's column is the middle of the levels it upgrades to, its row
@@ -312,12 +329,20 @@ function bTreeHtml(BD, fac, ch, sel) {
   const place = (b) => {
     seen.add(b);
     const ks = kids[b].filter((k) => !seen.has(k) && BD.B[k].l > BD.B[b].l);
-    ks.forEach(place);
-    const cs = kids[b].filter((k) => k in col && BD.B[k].l > BD.B[b].l).map((k) => col[k]);
+    // a level several levels lead to belongs to the first of them; the others get columns of their own
+    const cs = [];
+    ks.forEach((k) => { if (!seen.has(k)) { place(k); cs.push(col[k]); } });
     col[b] = cs.length ? (Math.min(...cs) + Math.max(...cs)) / 2 : next++;
   };
   lv.filter((b) => !hasPar.has(b)).forEach((b) => { if (!seen.has(b)) place(b); });
   lv.forEach((b) => { if (!seen.has(b)) place(b); });
+  // and it stands in the middle of them, if nothing comes after it and its row has room there
+  lv.forEach((b) => {
+    const ps = lv.filter((p) => kids[p].includes(b)).map((p) => col[p]);
+    if (ps.length < 2 || kids[b].length) return;
+    const mid = (Math.min(...ps) + Math.max(...ps)) / 2;
+    if (lv.every((o) => o === b || BD.B[o].l !== BD.B[b].l || Math.abs(col[o] - mid) >= 1)) col[b] = mid;
+  });
   const minL = Math.min(...lv.map((b) => BD.B[b].l));
   const taken = new Set();
   const pos = {};
@@ -509,13 +534,16 @@ async function render() {
     // two chains with the same first name (the minor settlements' "Roman Hamlet" per resource, two "Consecrated
     // Ground"): the game's chain label, else what its key says (resource, minor settlement, region)
     const cnt = {};
-    rows.forEach((r) => { cnt[r.title] = (cnt[r.title] || 0) + 1; });
+    const same = {};
+    rows.forEach((r) => { cnt[r.title] = (cnt[r.title] || 0) + 1; const i = r.title + "|" + plain(BD.C[r.key].n); same[i] = (same[i] || 0) + 1; });
     const hint = (c) => {
       const m = c.match(/minor_([a-z_]+)$/) || c.match(/quarter_([a-z]+)_chain$/);
-      const h = m ? m[1] : (/_minor$/.test(c) ? "minor settlement" : "");
+      const h = m ? m[1] : (/_minor(_[A-Z]+)?$/.test(c) ? "minor settlement" : "");
       return h ? h.replace(/_/g, " ").replace(/^./, (x) => x.toUpperCase()) : "";
     };
-    rows.forEach((r) => { if (cnt[r.title] > 1) { const h = plain(BD.C[r.key].n) || hint(r.key); if (h) r.title += " (" + h + ")"; } });
+    rows.forEach((r) => { if (cnt[r.title] > 1) { const n = plain(BD.C[r.key].n), k = hint(r.key);
+      // the same label too (DeI's two "Persian Immigrants"): label and key hint
+      const h = n ? (k && same[r.title + "|" + n] > 1 ? n + ", " + k : n) : k; if (h) r.title += " (" + h + ")"; } });
     title = "Buildings"; sub = `What ${facName} can build; another faction: pick it in Play as, or open it under Factions`;
     if (!S.k || !rows.find((r) => r.key === S.k)) S.k = rows.length ? rows[0].key : null;
     $("kinds").style.display = "";
