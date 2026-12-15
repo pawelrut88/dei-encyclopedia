@@ -5,7 +5,7 @@
 const $ = (id) => document.getElementById(id);
 const cache = {};
 // the build's stamp (tools/web_build.py writes it), so a browser never keeps old data after an update
-const BUILD = "3dc351ddd3";
+const BUILD = "33d2ba1472";
 async function get(path) {
   // the Lua export writes an empty list as {}: every empty object becomes [] (2026-12-10, user: clicking a mercenary
   // gave "x.limits.map is not a function"); an empty [] reads the same as an empty {} where a lookup was meant
